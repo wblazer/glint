@@ -1,0 +1,107 @@
+namespace glint
+
+@repr(C) @derive(Copy)
+pub struct Drag {
+    x: i32
+    y: i32
+    w: i32
+    h: i32
+    kind: i32
+}
+
+priv fn edge(x: i32, a: i32, b: i32) -> i32 {
+    if x >= a - 7 && x <= a + 7 { return -1 }
+    if x >= b - 7 && x <= b + 7 { return 1 }
+    0
+}
+
+priv fn handle(s: Session, x: i32, y: i32) -> i32 {
+    if s.mode != AREA || !valid(s) || x < s.x - 7 || x > s.x + s.w + 7 || y < s.y - 7 || y > s.y + s.h + 7 { return 0 }
+    let dx = edge(x, s.x, s.x + s.w)
+    let dy = edge(y, s.y, s.y + s.h)
+    if dx == 0 && dy == 0 { return 1 }
+    if dx == 0 { return 2 }
+    if dy == 0 { return 3 }
+    if dx == dy { 4 } else { 5 }
+}
+
+@export("glint_handle")
+pub fn cursor(s: Session, x: i32, y: i32) -> i32 { handle(s, x, y) }
+
+priv fn begin_drag(s: Session, x: i32, y: i32) -> Drag {
+    let d = Drag { x, y, w: s.w, h: s.h, kind: handle(s, x, y) }
+    if d.kind == 1 {
+        d.x = x - s.x
+        d.y = y - s.y
+    } else if d.kind > 1 {
+        d.x = if edge(x, s.x, s.x + s.w) < 0 { s.x + s.w } else { s.x }
+        d.y = if edge(y, s.y, s.y + s.h) < 0 { s.y + s.h } else { s.y }
+    }
+    d
+}
+
+@export("glint_begin_drag")
+pub fn begin_selection(s: Session, mut drag: Drag, x: i32, y: i32) { drag = begin_drag(s, x, y) }
+
+priv fn clamp(n: i32, max: i32) -> i32 {
+    if n < 0 { 0 } else if n > max { max } else { n }
+}
+
+priv fn drag_to(mut s: Session, d: Drag, x: i32, y: i32, w: i32, h: i32) {
+    if d.kind == 1 {
+        let left = clamp(x - d.x, w - d.w)
+        let top = clamp(y - d.y, h - d.h)
+        select(mut s, left, top, left + d.w, top + d.h)
+    } else {
+        let right = if d.kind == 2 { d.x + d.w } else { clamp(x, w) }
+        let bottom = if d.kind == 3 { d.y + d.h } else { clamp(y, h) }
+        select(mut s, d.x, d.y, right, bottom)
+    }
+}
+
+@export("glint_drag")
+pub fn drag_selection(mut s: Session, d: Drag, x: i32, y: i32, w: i32, h: i32) {
+    drag_to(mut s, d, x, y, w, h)
+}
+
+@repr(C) @derive(Copy)
+pub struct Crop { x: i32, y: i32, width: i32, height: i32 }
+
+priv fn physical(start: i32, size: i32, logical: i32, pixels: i32) -> (i32, i32) {
+    let scale = pixels.to_i64()
+    let div = logical.to_i64()
+    let left = (start.to_i64() * scale + div - 1) / div
+    let end = (start.to_i64() + size.to_i64()) * scale / div
+    (left.to_i32(), ((end - left) / 2 * 2).to_i32())
+}
+
+priv fn calculate(s: Session, w: i32, h: i32, pw: i32, ph: i32) -> Crop {
+    if s.mode != AREA { return Crop { x: 0, y: 0, width: pw / 2 * 2, height: ph / 2 * 2 } }
+    let (x, width) = physical(s.x, s.w, w, pw)
+    let (y, height) = physical(s.y, s.h, h, ph)
+    Crop { x, y, width, height }
+}
+
+@export("glint_crop")
+pub fn crop(s: Session, mut result: Crop, w: i32, h: i32, pw: i32, ph: i32) {
+    result = calculate(s, w, h, pw, ph)
+}
+
+test "move clamps to one screen and an edge drag keeps the other axis" {
+    let s = fresh()
+    select(mut s, 40, 100, 340, 250)
+    let d = begin_drag(s, 130, 130)
+    drag_to(mut s, d, 500, 400, 600, 450)
+    assert s.x == 300 && s.y == 300
+    let top = begin_drag(s, 340, 304)
+    drag_to(mut s, top, 50, 55, 600, 450)
+    assert s.x == 300 && s.w == 300 && s.y == 55 && s.h == 395
+}
+
+test "fractional crops round inward and have even dimensions" {
+    let s = fresh()
+    select(mut s, 7, 23, 129, 100)
+    let r = calculate(s, 1280, 720, 1920, 1080)
+    assert r.x == 11 && r.y == 35 && r.width == 182 && r.height == 114
+    assert (r.x + r.width) * 2 <= (s.x + s.w) * 3
+}

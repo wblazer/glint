@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Glint
+Comment=Record your screen or an audio note
+Exec=glint
+Icon=glint
+Type=Application
+Categories=AudioVideo;Recorder;
+Keywords=Wayland;Record;Screen;Audio;Ink;
+Terminal=false
+StartupNotify=false

@@ -1,0 +1,317 @@
+namespace glint
+
+priv const SETUP: i32 = 0
+priv const STARTING: i32 = 1
+priv const LIVE: i32 = 2
+priv const SAVING: i32 = 3
+priv const SAVED: i32 = 4
+priv const FAILED: i32 = 5
+priv const AREA: i32 = 1
+priv const SCREEN: i32 = 2
+priv const WINDOW: i32 = 3
+priv const AUDIO: i32 = 4
+priv const MIC: i32 = 5
+priv const SOUND: i32 = 6
+priv const RECORD: i32 = 7
+priv const CLOSE: i32 = 8
+priv const PEN: i32 = 9
+priv const UNDO: i32 = 10
+priv const CLEAR: i32 = 11
+priv const WEIGHT: i32 = 12
+priv const FINISH: i32 = 13
+priv const FOLDER: i32 = 14
+priv const RETRY: i32 = 15
+priv const GRIP: i32 = 16
+priv const CLOCK: i32 = 17
+priv const LEVEL: i32 = 18
+priv const MESSAGE: i32 = 19
+priv const DIVIDER: i32 = 20
+priv const ESCAPE: i32 = 21
+priv const TOGGLE: i32 = 22
+priv const READY: i32 = 23
+priv const COMPLETE: i32 = 24
+priv const FAULT: i32 = 25
+priv const PICK: i32 = 26
+priv const BOARD: i32 = 27
+priv const SWATCH: i32 = 30
+priv const SHUT: i32 = 40
+priv const BEGIN: i32 = 41
+priv const END: i32 = 42
+priv const REVEAL: i32 = 43
+priv const ERASE: i32 = 44
+priv const REVERT: i32 = 45
+priv const RESET: i32 = 46
+
+@repr(C) @derive(Copy)
+pub struct Session {
+    phase: i32
+    mode: i32
+    mic: i32
+    sound: i32
+    pen: i32
+    color: i32
+    width: i32
+    menu: i32
+    target: i32
+    x: i32
+    y: i32
+    w: i32
+    h: i32
+    ink: i32
+    has_mic: i32
+    board: i32
+}
+
+priv fn fresh() -> Session {
+    Session { phase: SETUP, mode: AREA, mic: -1, sound: -1, pen: 0, color: 0, width: 4, menu: 0, target: -1, x: 0, y: 0, w: 0, h: 0, ink: 0, has_mic: 0, board: 0 }
+}
+
+@export("glint_reset")
+pub fn reset(mut s: Session) { s = fresh() }
+
+@export("glint_select")
+pub fn select_region(mut s: Session, x: i32, y: i32, end_x: i32, end_y: i32) { select(mut s, x, y, end_x, end_y) }
+
+priv fn select(mut s: Session, x: i32, y: i32, end_x: i32, end_y: i32) {
+    if s.phase != SETUP || s.mode != AREA { return }
+    s.x = if end_x < x { end_x } else { x }
+    s.y = if end_y < y { end_y } else { y }
+    s.w = x + end_x - 2 * s.x
+    s.h = y + end_y - 2 * s.y
+    s.menu = 0
+}
+
+@export("glint_valid")
+pub fn can_record(s: Session) -> bool { valid(s) }
+
+priv fn valid(s: Session) -> bool {
+    match s.mode {
+        AREA => s.w >= 16 && s.h >= 16
+        SCREEN => true
+        WINDOW => s.target >= 0
+        _ => s.mic >= 0 || s.sound >= 0
+    }
+}
+
+priv fn setup(mut s: Session, op: i32, value: i32) -> i32 {
+    if op >= AREA && op <= AUDIO {
+        if op == AUDIO && s.mic < 0 && s.sound < 0 && s.has_mic != 0 { s.mic = 0 }
+        s.mode = op
+        s.menu = if op == WINDOW { WINDOW } else { 0 }
+    } else if op == MIC || op == SOUND {
+        s.menu = if s.menu == op { 0 } else { op }
+    } else if op == PICK {
+        if s.menu == MIC { s.mic = value }
+        if s.menu == SOUND { s.sound = value }
+        if s.menu == WINDOW { s.target = value }
+        s.menu = 0
+    } else if op == RECORD {
+        s.menu = 0
+        if valid(s) {
+            s.phase = STARTING
+            return BEGIN
+        }
+        if s.mode == AUDIO { s.menu = MIC }
+        if s.mode == WINDOW { s.menu = WINDOW }
+    }
+    0
+}
+
+@export("glint_event")
+pub fn dispatch(mut s: Session, op: i32, value: i32) -> i32 { event(mut s, op, value) }
+
+priv fn event(mut s: Session, op: i32, value: i32) -> i32 {
+    if op == FAULT {
+        s.phase = FAILED
+        s.board = 0
+        s.pen = 0
+        s.menu = 0
+        return 0
+    }
+    if s.phase == SAVING {
+        if op == COMPLETE { s.phase = SAVED }
+        return 0
+    }
+    if s.phase == STARTING && op == READY {
+        s.phase = LIVE
+        return 0
+    }
+    if op == ESCAPE && s.menu != 0 {
+        s.menu = 0
+        return 0
+    }
+    if s.phase == STARTING || s.phase == LIVE {
+        if op == FINISH || op == CLOSE || op == TOGGLE {
+            s.phase = SAVING
+            s.pen = 0
+            s.board = 0
+            return END
+        }
+        if s.phase != LIVE || s.mode == AUDIO || s.ink == 0 { return 0 }
+        if op == PEN { s.pen = 1 - s.pen }
+        if op == ESCAPE { s.pen = 0 }
+        if s.pen == 0 { s.board = 0 }
+        if op == BOARD && s.pen != 0 { s.board = 1 - s.board }
+        if op == UNDO { return REVERT }
+        if op == CLEAR { return ERASE }
+        if op >= SWATCH && op < SWATCH + 6 { s.color = op - SWATCH }
+        if op == WEIGHT {
+            s.width = if s.width == 4 { 8 } else if s.width == 8 { 2 } else { 4 }
+        }
+        return 0
+    }
+    if op == FOLDER { return REVEAL }
+    if op == CLOSE || op == ESCAPE || op == FINISH { return SHUT }
+    if s.phase == SETUP {
+        if op == TOGGLE { return SHUT }
+        return setup(mut s, op, value)
+    }
+    if op == TOGGLE || op == RETRY || op == AUDIO || op == AREA {
+        s.phase = SETUP
+        if op != RETRY {
+            s.mode = AREA
+            s.w = 0
+            s.h = 0
+            s.target = -1
+            if op == AUDIO { let _ = setup(mut s, op, 0) }
+        }
+        return RESET
+    }
+    0
+}
+
+@repr(C) @derive(Copy)
+pub struct Chip { action: i32, offset: i32, size: i32, selected: i32 }
+
+priv fn chip(mut bar: [Chip], mut n: u64, op: i32, size: i32, selected: bool) {
+    let x = if n > 0 { bar[n - 1].offset + bar[n - 1].size + 2 } else { 6 }
+    bar[n] = Chip { action: op, offset: x, size, selected: if selected { 1 } else { 0 } }
+    n += 1
+}
+
+@export("glint_layout")
+pub fn layout(s: Session, mut bar: [Chip]) -> u64 {
+    if bar.len() < 20 { return 0 }
+    let n = 0u64
+    chip(mut bar, mut n, GRIP, 21, false)
+    if s.phase == SETUP {
+        for mode in [AREA, SCREEN, WINDOW, AUDIO] {
+            chip(mut bar, mut n, mode, if s.mode == mode { 100 } else { 36 }, s.mode == mode)
+        }
+        chip(mut bar, mut n, DIVIDER, 13, false)
+        chip(mut bar, mut n, MIC, 48, s.mic >= 0)
+        chip(mut bar, mut n, SOUND, 48, s.sound >= 0)
+        chip(mut bar, mut n, DIVIDER, 13, false)
+        chip(mut bar, mut n, RECORD, 98, valid(s))
+        chip(mut bar, mut n, CLOSE, 34, false)
+    } else if s.phase == LIVE {
+        chip(mut bar, mut n, CLOCK, 83, false)
+        if s.mic >= 0 || s.sound >= 0 { chip(mut bar, mut n, LEVEL, 52, false) }
+        if s.mode != AUDIO && s.ink != 0 {
+            chip(mut bar, mut n, DIVIDER, 12, false)
+            chip(mut bar, mut n, PEN, 36, s.pen != 0)
+            if s.pen != 0 {
+                for i in [0i32, 1, 2, 3, 4, 5] { chip(mut bar, mut n, SWATCH + i, 25, s.color == i) }
+                chip(mut bar, mut n, WEIGHT, 30, false)
+                chip(mut bar, mut n, UNDO, 32, false)
+                chip(mut bar, mut n, CLEAR, 32, false)
+                chip(mut bar, mut n, BOARD, 32, s.board != 0)
+            }
+        }
+        chip(mut bar, mut n, DIVIDER, 12, false)
+        chip(mut bar, mut n, FINISH, 36, true)
+    } else {
+        chip(mut bar, mut n, MESSAGE, if s.phase == FAILED { 330 } else if s.phase == SAVED { 205 } else { 112 }, false)
+        if s.phase == SAVED || s.phase == FAILED {
+            chip(mut bar, mut n, if s.phase == SAVED { FOLDER } else { RETRY }, 90, true)
+            chip(mut bar, mut n, CLOSE, 34, false)
+        }
+    }
+    n
+}
+
+@export("glint_spring")
+pub fn spring(current: f64, mut velocity: f64, target: f64, dt: f64) -> f64 {
+    let step = if dt > 0.032 { 0.032 } else { dt }
+    let x = current
+    for _ in 0..4 {
+        velocity += ((target - x) * 780.0 - velocity * 45.0) * step / 4.0
+        x += velocity * step / 4.0
+    }
+    if x - target < 0.02 && target - x < 0.02 && velocity > -0.15 && velocity < 0.15 {
+        velocity = 0.0
+        return target
+    }
+    x
+}
+
+test "selection can run backwards but not collapse or mutate during capture" {
+    let s = fresh()
+    select(mut s, 100, 87, 60, 80)
+    assert event(mut s, RECORD, 0) == 0
+    select(mut s, 100, 87, 30, 12)
+    assert event(mut s, RECORD, 0) == BEGIN
+    select(mut s, 0, 0, 300, 300)
+    assert s.x == 30 && s.y == 12 && s.w == 70 && s.h == 75
+    assert event(mut s, TOGGLE, 0) == END
+    assert event(mut s, TOGGLE, 0) == 0
+    assert s.phase == SAVING
+}
+
+test "an audio note requires a source and ignores pen events" {
+    let s = fresh()
+    assert event(mut s, AUDIO, 0) == 0
+    assert !valid(s)
+    assert event(mut s, SOUND, 0) == 0
+    assert event(mut s, PICK, 3) == 0
+    assert event(mut s, RECORD, 0) == BEGIN
+    assert event(mut s, READY, 0) == 0
+    assert event(mut s, PEN, 0) == 0
+    assert s.sound == 3 && s.pen == 0
+}
+
+test "window always requires explicit target" {
+    let s = fresh()
+    assert event(mut s, WINDOW, 0) == 0
+    assert event(mut s, RECORD, 0) == 0
+    assert event(mut s, PICK, 7) == 0
+    assert event(mut s, RECORD, 0) == BEGIN
+    assert event(mut s, FAULT, 0) == 0
+    assert event(mut s, COMPLETE, 0) == 0
+    assert s.phase == FAILED
+}
+
+test "switching to pointer puts away the board without clearing strokes" {
+    let s = fresh()
+    s.mode = SCREEN
+    s.phase = LIVE
+    s.ink = 1
+    assert event(mut s, PEN, 0) == 0
+    assert event(mut s, BOARD, 0) == 0
+    assert event(mut s, SWATCH + 3, 0) == 0
+    assert s.board == 1 && s.color == 3
+    assert event(mut s, PEN, 0) == 0
+    assert s.board == 0 && s.color == 3 && s.pen == 0
+}
+
+test "escape closes device menu before dismissing setup" {
+    let s = fresh()
+    assert event(mut s, MIC, 0) == 0
+    assert event(mut s, ESCAPE, 0) == 0
+    assert s.menu == 0
+    assert event(mut s, ESCAPE, 0) == SHUT
+}
+
+test "a second toggle during finalization cannot discard the file" {
+    let s = fresh()
+    assert event(mut s, SCREEN, 0) == 0
+    assert event(mut s, RECORD, 0) == BEGIN
+    assert event(mut s, READY, 0) == 0
+    assert event(mut s, TOGGLE, 0) == END
+    assert event(mut s, TOGGLE, 0) == 0
+    assert event(mut s, CLOSE, 0) == 0
+    assert s.phase == SAVING
+    assert event(mut s, COMPLETE, 0) == 0
+    assert s.phase == SAVED
+    assert event(mut s, FOLDER, 0) == REVEAL
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "glint"
+    ffi: Ffi { symbols: ["glint_*"] }
+}
