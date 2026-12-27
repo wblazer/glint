@@ -33,6 +33,7 @@ priv const COMPLETE: i32 = 24
 priv const FAULT: i32 = 25
 priv const PICK: i32 = 26
 priv const BOARD: i32 = 27
+priv const CURSOR: i32 = 28
 priv const SWATCH: i32 = 30
 priv const SHUT: i32 = 40
 priv const BEGIN: i32 = 41
@@ -60,10 +61,11 @@ pub struct Session {
     ink: i32
     has_mic: i32
     board: i32
+    show_cursor: i32
 }
 
 priv fn fresh() -> Session {
-    Session { phase: SETUP, mode: AREA, mic: -1, sound: -1, pen: 0, color: 0, width: 4, menu: 0, target: -1, x: 0, y: 0, w: 0, h: 0, ink: 0, has_mic: 0, board: 0 }
+    Session { phase: SETUP, mode: AREA, mic: -1, sound: -1, pen: 0, color: 0, width: 4, menu: 0, target: -1, x: 0, y: 0, w: 0, h: 0, ink: 0, has_mic: 0, board: 0, show_cursor: 1 }
 }
 
 @export("glint_reset")
@@ -93,11 +95,16 @@ priv fn valid(s: Session) -> bool {
     }
 }
 
+priv fn cursor_available(s: Session) -> bool { s.mode == AREA || s.mode == SCREEN }
+
 priv fn setup(mut s: Session, op: i32, value: i32) -> i32 {
     if op >= AREA && op <= AUDIO {
         if op == AUDIO && s.mic < 0 && s.sound < 0 && s.has_mic != 0 { s.mic = 0 }
         s.mode = op
         s.menu = if op == WINDOW { WINDOW } else { 0 }
+    } else if op == CURSOR && cursor_available(s) {
+        s.show_cursor = 1 - s.show_cursor
+        s.menu = 0
     } else if op == MIC || op == SOUND {
         s.menu = if s.menu == op { 0 } else { op }
     } else if op == PICK {
@@ -201,6 +208,7 @@ pub fn layout(s: Session, mut bar: [Chip]) -> u64 {
         chip(mut bar, mut n, DIVIDER, 13, false)
         chip(mut bar, mut n, MIC, 48, s.mic >= 0)
         chip(mut bar, mut n, SOUND, 48, s.sound >= 0)
+        if cursor_available(s) { chip(mut bar, mut n, CURSOR, 36, s.show_cursor != 0) }
         chip(mut bar, mut n, DIVIDER, 13, false)
         chip(mut bar, mut n, RECORD, 98, valid(s))
         chip(mut bar, mut n, CLOSE, 34, false)
@@ -268,6 +276,24 @@ test "an audio note requires a source and ignores pen events" {
     assert event(mut s, READY, 0) == 0
     assert event(mut s, PEN, 0) == 0
     assert s.sound == 3 && s.pen == 0
+}
+
+test "recorded cursor is on by default and changes only in area and screen setup" {
+    let s = fresh()
+    assert s.show_cursor == 1
+    assert event(mut s, CURSOR, 0) == 0
+    assert s.show_cursor == 0
+    assert event(mut s, AUDIO, 0) == 0
+    assert event(mut s, CURSOR, 0) == 0
+    assert s.show_cursor == 0
+    assert event(mut s, WINDOW, 0) == 0
+    assert event(mut s, CURSOR, 0) == 0
+    assert event(mut s, SCREEN, 0) == 0
+    assert s.show_cursor == 0
+    assert event(mut s, RECORD, 0) == BEGIN
+    assert event(mut s, READY, 0) == 0
+    assert event(mut s, CURSOR, 0) == 0
+    assert s.show_cursor == 0
 }
 
 test "window always requires explicit target" {

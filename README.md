@@ -14,6 +14,8 @@ nix run github:wblazer/glint -- --output-dir "$HOME/Videos/Recordings" toggle
 
 Glint always opens setup first. Drag to select; drag inside to move, or pull an edge or corner to resize. Switch to **Screen** and click an output for the whole display, or pick a **Window** from the list. **Audio** makes a standalone M4A note.
 
+In **Area** and **Screen**, click the arrow beside **Record** to hide the cursor in the video. It starts on. Your local pointer and ink are unaffected. Umbriel omits the cursor from isolated **Window** captures.
+
 Both audio inputs start off for video. Pick a microphone, a speaker monitor, or both. Audio mode selects the first available mic if neither is on. The speaker monitor records **all** sound sent to that device, even in window mode.
 
 Press **Record** or Enter. The dot, clock and optional level meter indicate a live recording. Drag the grip to move the strip. Use the pen for six colors, three line widths, undo, clear and a dotted whiteboard. Switch back to the pointer to put away the board and interact through your marks. Right-click or Escape also leaves drawing mode; Ctrl+Z undoes a stroke while drawing.

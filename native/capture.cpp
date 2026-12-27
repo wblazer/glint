@@ -270,8 +270,9 @@ void capture() {
         source = ext_output_image_capture_source_manager_v1_create_source(screens, monitor);
         s.ink = 1;
     }
+    bool paint_cursor = s.mode == WINDOW || s.show_cursor;
     cap.session = ext_image_copy_capture_manager_v1_create_session(
-        copies, source, EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS);
+        copies, source, paint_cursor ? EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS : 0);
     ext_image_capture_source_v1_destroy(source);
     ext_image_copy_capture_session_v1_add_listener(cap.session, &session_listener, nullptr);
 }

@@ -61,6 +61,8 @@ string label(int op) {
         return "Microphone";
     case SOUND:
         return "System audio";
+    case CURSOR:
+        return s.show_cursor ? "Hide cursor in recording" : "Show cursor in recording";
     case RECORD:
         return "Record";
     case FINISH:
@@ -147,6 +149,10 @@ void icon(cairo_t *c, int id, double x, double y, int rgb, bool on = true) {
             cairo_arc(c, 0, 0, r, -.72, .72);
         }
         break;
+    case CURSOR:
+        line(c, {{-7, -8}, {-4, 7}, {-.5, 3}, {4, 8}, {7, 5}, {2.5, 0}, {7, -2}});
+        cairo_close_path(c);
+        break;
     case PEN:
         line(c, {{-7, 7}, {-6, 2.5}, {4, -7.5}, {7.5, -4}, {-2.5, 6}, {-7, 7}});
         line(c, {{1.4, -4.9}, {4.9, -1.4}});
@@ -181,7 +187,10 @@ void icon(cairo_t *c, int id, double x, double y, int rgb, bool on = true) {
         for (int i : {0, 1}) {
             color(c, i ? rgb : 0x18181e);
             cairo_set_line_width(c, i ? 1.6 : 4.3);
-            line(c, {{-7, -7}, {7, 7}});
+            if (id == CURSOR)
+                line(c, {{-8, 8}, {8, -8}});
+            else
+                line(c, {{-7, -7}, {7, 7}});
             cairo_stroke(c);
         }
     }
@@ -255,7 +264,9 @@ void render_cell(cairo_t *c, int id, double x, double w) {
     } else {
         bool input = id == MIC || id == SOUND;
         fill(c, x, y - 18, w, 36, 18, paper, .095 * over + (input ? 0 : .12 * active));
-        if (input) {
+        if (id == CURSOR) {
+            icon(c, id, cx, y, cell.item.selected ? mint : ink, cell.item.selected);
+        } else if (input) {
             icon(c, id, cx - 6, y, cell.item.selected ? mint : ink, cell.item.selected);
             color(c, ink);
             cairo_set_line_width(c, 1.5);
